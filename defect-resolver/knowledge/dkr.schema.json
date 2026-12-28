@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://accenture.com/s4hana-defect-resolver/dkr.schema.json",
+  "title": "Defect Knowledge Record (DKR)",
+  "description": "Portable, project-independent record of one resolved S/4HANA Public Cloud defect. This is the interchange format that makes defect knowledge reusable across projects.",
+  "type": "object",
+  "required": ["dkrId", "schemaVersion", "signature", "fingerprintV2", "disposition", "sensitivity", "provenance"],
+  "additionalProperties": false,
+  "properties": {
+    "dkrId": {
+      "type": "string",
+      "pattern": "^dkr_[0-9a-f]{16}$",
+      "description": "Stable identifier derived from contentHash at creation time."
+    },
+    "schemaVersion": { "type": "string", "const": "1.0" },
+    "contentHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$",
+      "description": "Hash over the semantic content. Used to dedupe on import from any source."
+    },
+
+    "signature": {
+      "type": "object",
+      "description": "The abstract shape of the defect. No client data may appear here.",
+      "required": ["module", "objectClass", "symptomClass", "surface"],
+      "additionalProperties": false,
+      "properties": {
+        "module": {
+          "type": "string",
+          "enum": ["FI", "CO", "MM", "SD", "PP", "QM", "PM", "PS", "HCM", "EWM", "TM", "BTP-Integration", "BTP-Extension", "BTP-Identity", "CrossModule"]
+        },
+        "subModule": { "type": "string", "maxLength": 40 },
+        "objectClass": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9]{1,49}$", "description": "PascalCase business/technical object, e.g. SupplierInvoice, IFlow, CdsView." },
+        "symptomClass": { "type": "string", "maxLength": 60 },
+        "surface": {
+          "type": "string",
+          "enum": ["S4HC-InApp", "BTP-CPI", "BTP-APIM", "BTP-CAP", "BTP-EventMesh", "BTP-SBPA", "ABAP-RAP", "ABAP-CDS", "BTP-Identity", "Other"]
+        },
+        "errorCode": { "type": ["string", "null"], "maxLength": 60, "description": "Normalised SAP message id, e.g. F5350, or exception class, e.g. CX_SY_CONVERSION_NO_NUMBER." },
+        "messageClass": { "type": ["string", "null"], "maxLength": 20 },
+        "messageNumber": { "type": ["string", "null"], "pattern": "^[0-9]{3}$" },
+        "scopeItem": { "type": ["string", "null"], "pattern": "^[0-9A-Z]{2,4}$" },
+        "businessProcess": { "type": ["string", "null"], "maxLength": 80 }
+      }
+    },
+
+    "fingerprintV2": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$",
+      "description": "sha1(module|objectClass|symptomClass|surface|errorCode), first 16 hex chars."
+    },
+    "fingerprintV1": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8,16}$",
+      "description": "Legacy v4 fingerprint, retained so pre-Phase-1 evidence can still be looked up."
+    },
+
+    "context": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "s4hcReleaseValidFrom": { "type": ["string", "null"], "pattern": "^[0-9]{4}$" },
+        "s4hcReleaseValidTo": { "type": ["string", "null"], "pattern": "^[0-9]{4}$", "description": "Null means still valid. Set when a release supersedes the fix." },
+        "testPhase": { "type": ["string", "null"], "enum": ["SIT", "UAT", "AMS", "Production", "Development", null] },
+        "landscape": { "type": ["string", "null"], "enum": ["2-system", "3-system", null] },
+        "fiscalYearVariantClass": { "type": ["string", "null"], "description": "Abstract class only, e.g. Calendar, NonCalendar-AprMar. Never a client company code." },
+        "countryClass": { "type": ["string", "null"], "description": "ISO country of the localisation involved, where the fix is country-specific." }
+      }
+    },
+
+    "symptomTextAbstracted": { "type": "string", "maxLength": 2000, "description": "Masked, de-identified description of the symptom." },
+    "errorTextPattern": { "type": ["string", "null"], "maxLength": 1000, "description": "Error text with variable parts replaced by placeholders, e.g. 'Account <GL> requires an assignment to a CO object'." },
+
+    "disposition": {
+      "type": "string",
+      "enum": ["Defect", "ConfigGap", "MasterData", "Authorization", "TestData", "StandardBehaviour", "SAPIssue", "ChangeRequest", "EnvironmentIssue", "Duplicate", "Unknown"],
+      "description": "What the ticket actually turned out to be. Most SIT/UAT tickets are not Defect."
+    },
+
+    "rootCause": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "category": { "type": "string", "maxLength": 60 },
+        "statement": { "type": "string", "maxLength": 1500 }
+      }
+    },
+
+    "resolution": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "phase": { "type": "string", "enum": ["DIAGNOSE", "CONFIGURE", "EXECUTE", "VERIFY"] },
+              "title": { "type": "string", "maxLength": 200 },
+              "subSteps": { "type": "array", "items": { "type": "string", "maxLength": 500 } },
+              "fioriApp": {
+                "type": ["object", "null"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": { "type": "string", "maxLength": 40 },
+                  "name": { "type": "string", "maxLength": 120 },
+                  "verified": { "type": "boolean" }
+                }
+              },
+              "notes": { "type": "string", "maxLength": 800 },
+              "stepHash": { "type": "string", "pattern": "^[0-9a-f]{8,12}$" }
+            }
+          }
+        },
+        "actualFixApplied": { "type": "string", "maxLength": 1500, "description": "What finally closed the ticket. Distinct from the proposed steps." },
+        "workaround": { "type": ["string", "null"], "maxLength": 1000 },
+        "effortMinutes": { "type": ["integer", "null"], "minimum": 0 },
+        "routedTo": { "type": ["string", "null"], "maxLength": 80 }
+      }
+    },
+
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sapNotes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[0-9]{6,8}$" },
+              "title": { "type": "string", "maxLength": 200 },
+              "noteType": { "type": "string", "enum": ["SAP Note", "KBA", "Hot News", "Security Note"] },
+              "verified": { "type": "boolean", "description": "False means the reference was model-generated and never resolved against me.sap.com." },
+              "validReleases": { "type": "array", "items": { "type": "string", "pattern": "^[0-9]{4}$" } }
+            }
+          }
+        },
+        "fioriApps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "maxLength": 40 },
+              "name": { "type": "string", "maxLength": 120 },
+              "verified": { "type": "boolean" }
+            }
+          }
+        },
+        "scopeItems": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[0-9A-Z]{2,4}$" },
+              "name": { "type": "string", "maxLength": 160 },
+              "verified": { "type": "boolean" }
+            }
+          }
+        },
+        "helpLinks": { "type": "array", "items": { "type": "string", "format": "uri" } }
+      }
+    },
+
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "confirmations": { "type": "integer", "minimum": 0 },
+        "rejections": { "type": "integer", "minimum": 0 },
+        "wilson": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "projectsSeen": { "type": "integer", "minimum": 0, "description": "Count only. Never a list of project or client names." },
+        "provenAgainst": { "type": "array", "items": { "type": "string", "pattern": "^[0-9]{4}$" } },
+        "lastConfirmedRelease": { "type": ["string", "null"], "pattern": "^[0-9]{4}$" },
+        "firstSeen": { "type": "string", "format": "date-time" },
+        "lastSeen": { "type": "string", "format": "date-time" }
+      }
+    },
+
+    "provenance": {
+      "type": "object",
+      "required": ["sourceSystem", "capturedAt"],
+      "additionalProperties": false,
+      "properties": {
+        "sourceSystem": { "type": "string", "enum": ["KB", "CloudALM", "Jira", "ServiceNow", "Manual", "FileImport"] },
+        "sourceRefHash": { "type": ["string", "null"], "pattern": "^[0-9a-f]{16}$", "description": "Hash of the originating ticket id. Lets a project trace back without exposing the id in a shared tier." },
+        "capturedAt": { "type": "string", "format": "date-time" },
+        "curator": { "type": ["string", "null"], "maxLength": 80 }
+      }
+    },
+
+    "sensitivity": {
+      "type": "object",
+      "required": ["tier"],
+      "additionalProperties": false,
+      "properties": {
+        "tier": { "type": "integer", "enum": [0, 1, 2], "description": "0 project-local (never leaves), 1 account-wide, 2 practice-wide shareable." },
+        "anonymizationVersion": { "type": ["string", "null"] },
+        "piiScanPassed": { "type": "boolean" },
+        "maskedTypes": { "type": "array", "items": { "type": "string" }, "description": "Which categories the masking pass removed. Aids review without revealing values." }
+      }
+    },
+
+    "supersededBy": { "type": ["string", "null"], "pattern": "^dkr_[0-9a-f]{16}$" },
+    "deprecatedReason": { "type": ["string", "null"], "maxLength": 300 },
+    "tags": { "type": "array", "items": { "type": "string", "maxLength": 40 } }
+  }
+}

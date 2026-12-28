@@ -1,0 +1,110 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: defect-resolver
+  namespace: s4pc
+  labels: { app: defect-resolver }
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate          # single PVC (ReadWriteOnce); avoid two pods racing
+  selector:
+    matchLabels: { app: defect-resolver }
+  template:
+    metadata:
+      labels: { app: defect-resolver }
+    spec:
+      securityContext:
+        fsGroup: 1000
+      imagePullSecrets:
+        - name: dockerregistry-config
+      # The bundle hard-codes https://api.anthropic.com; send it to the in-pod shim.
+      hostAliases:
+        - ip: "127.0.0.1"
+          hostnames: ["api.anthropic.com"]
+      containers:
+        # ---- the product (prebuilt bundle, unmodified) -------------------------
+        - name: server
+          image: localhost:32137/defect-resolver:v1
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8787
+              name: http
+          env:
+            - { name: PORT, value: "8787" }
+            - { name: HOST, value: "127.0.0.1" }            # reached only via the shim (same pod netns)
+            - { name: NODE_ENV, value: "production" }
+            - { name: RESOLVER_DATA_DIR, value: "/data" }
+            # Dummy key: it only makes the bundle pick the HTTP model path. The
+            # real call is intercepted by the shim and routed to SAP AI Core.
+            - { name: ANTHROPIC_API_KEY, value: "aicore-via-shim" }
+            # Trust the shim's self-signed cert for api.anthropic.com (real TLS
+            # validation stays on for every other host).
+            - { name: NODE_EXTRA_CA_CERTS, value: "/certs/tls.crt" }
+            # Web research needs the Claude CLI / outbound search; off for now.
+            - { name: RESEARCH, value: "off" }
+            - name: RESOLVER_TOKEN
+              valueFrom:
+                secretKeyRef: { name: defect-resolver-secrets, key: RESOLVER_TOKEN }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: anthropic-cert, mountPath: /certs, readOnly: true }
+          resources:
+            requests: { cpu: "250m", memory: "512Mi" }
+            limits:   { cpu: "1500m", memory: "2Gi" }
+          # Probe through the shim (:8080) — it injects the token and round-trips
+          # to the server, so readiness reflects the whole chain. The server binds
+          # loopback only, so it cannot be probed directly.
+          readinessProbe:
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 8
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+        # ---- sidecar: ingress token-injection + AI Core egress -----------------
+        - name: shim
+          image: localhost:32137/defect-resolver-shim:v1
+          imagePullPolicy: Always
+          ports:
+            - { containerPort: 8080, name: ingress }
+            - { containerPort: 443, name: anthropic }
+          securityContext:
+            runAsUser: 0        # only to bind :443 (the bundle's hard-coded Anthropic port)
+          env:
+            - { name: INGRESS_PORT, value: "8080" }
+            - { name: EGRESS_PORT, value: "443" }
+            - { name: APP_HOST, value: "127.0.0.1" }
+            - { name: APP_PORT, value: "8787" }
+            - { name: TLS_CERT, value: "/certs/tls.crt" }
+            - { name: TLS_KEY, value: "/certs/tls.key" }
+          # AICORE_* + RESOLVER_TOKEN come from the generated secret.
+          envFrom:
+            - secretRef: { name: defect-resolver-secrets }
+          volumeMounts:
+            - { name: anthropic-cert, mountPath: /certs, readOnly: true }
+          resources:
+            requests: { cpu: "50m", memory: "64Mi" }
+            limits:   { cpu: "500m", memory: "256Mi" }
+          readinessProbe:
+            tcpSocket: { port: 8080 }
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket: { port: 8080 }
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            failureThreshold: 3
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: defect-resolver-data
+        - name: anthropic-cert
+          secret:
+            secretName: defect-resolver-anthropic-cert

@@ -1,0 +1,17 @@
+.git
+.gitignore
+.dockerignore
+.env
+.env.*
+certs/
+*.crt
+*.key
+*.pem
+package/
+k8s/
+approuter/
+aicore-shim/
+Start-Defect-Resolver.bat
+.smoke-data/
+node_modules/
+*.log

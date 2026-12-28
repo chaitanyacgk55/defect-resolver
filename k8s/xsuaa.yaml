@@ -1,0 +1,44 @@
+# XSUAA service instance + binding (BTP service operator). Creates the
+# `defect-resolver` OAuth app, the Resolver scope/role, and the Z_defect_resolver
+# role collection — assign it to end users in BTP Cockpit.
+apiVersion: services.cloud.sap.com/v1
+kind: ServiceInstance
+metadata:
+  name: defect-resolver-xsuaa
+  namespace: s4pc
+spec:
+  serviceOfferingName: xsuaa
+  servicePlanName: application
+  parameters:
+    xsappname: defect-resolver
+    tenant-mode: dedicated
+    description: "S/4HANA Public Cloud Defect Resolver"
+    scopes:
+      - name: "$XSAPPNAME.Resolver"
+        description: "Permission to use the Defect Resolver"
+    attributes: []
+    role-templates:
+      - name: Resolver
+        description: "Use the Defect Resolver"
+        scope-references:
+          - "$XSAPPNAME.Resolver"
+        attribute-references: []
+    role-collections:
+      - name: Z_defect_resolver
+        description: "End-users of the S/4HANA Defect Resolver"
+        role-template-references:
+          - "$XSAPPNAME.Resolver"
+    oauth2-configuration:
+      redirect-uris:
+        - "https://**"
+      credential-types:
+        - binding-secret
+---
+apiVersion: services.cloud.sap.com/v1
+kind: ServiceBinding
+metadata:
+  name: defect-resolver-xsuaa-binding
+  namespace: s4pc
+spec:
+  serviceInstanceName: defect-resolver-xsuaa
+  secretName: defect-resolver-xsuaa-binding

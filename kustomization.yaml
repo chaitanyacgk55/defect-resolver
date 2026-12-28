@@ -1,0 +1,40 @@
+# Declarative deployment of the S/4HANA Defect Resolver to Kyma (namespace s4pc).
+#
+#   kubectl apply -k .
+#
+# Secrets never live in git:
+#   - defect-resolver-xsuaa-binding is created by the BTP service operator (xsuaa.yaml).
+#   - defect-resolver-secrets (AI Core creds + RESOLVER_TOKEN) is generated here from
+#     the LOCAL, gitignored .env at apply time.
+#   - defect-resolver-anthropic-cert (the shim's TLS cert for api.anthropic.com) is
+#     created separately with `kubectl create secret tls` (see DEPLOY.md) and is NOT
+#     managed here, so the cert/key never enter git.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: s4pc
+
+resources:
+  # s4pc already exists (brain / agent-platform live there) — we do NOT create it.
+  - k8s/xsuaa.yaml
+  - k8s/networkpolicy.yaml
+  - k8s/pvc.yaml
+  - k8s/deployment.yaml
+  - k8s/service.yaml
+  - k8s/approuter.yaml
+  - k8s/apirule.yaml
+
+configMapGenerator:
+  # TOOL-UNIQUE name (NOT the generic "approuter-xsapp") so applying this in the
+  # shared s4pc namespace never overwrites another growActive tool's ConfigMap.
+  - name: defect-resolver-xsapp
+    files:
+      - xs-app.json=approuter/xs-app.json
+
+secretGenerator:
+  - name: defect-resolver-secrets
+    envs:
+      - .env
+
+generatorOptions:
+  disableNameSuffixHash: true

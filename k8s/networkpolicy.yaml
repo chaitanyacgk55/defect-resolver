@@ -1,0 +1,45 @@
+# s4pc enforces a namespace-wide default-deny-ingress NetworkPolicy, so every app
+# must add its own allow-policies or the gateway 503s ("upstream connect error").
+#
+# 1) Istio ingress gateway -> approuter:5000
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: defect-resolver-approuter-ingress
+  namespace: s4pc
+spec:
+  podSelector:
+    matchLabels:
+      app: defect-resolver-approuter
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: istio-system
+          podSelector:
+            matchLabels:
+              app: istio-ingressgateway
+      ports:
+        - port: 5000
+          protocol: TCP
+---
+# 2) approuter -> app shim ingress:8080 (the shim forwards to the server on loopback)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: defect-resolver-ingress
+  namespace: s4pc
+spec:
+  podSelector:
+    matchLabels:
+      app: defect-resolver
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: defect-resolver-approuter
+      ports:
+        - port: 8080
+          protocol: TCP

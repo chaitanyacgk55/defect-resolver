@@ -1,0 +1,10 @@
+{
+  "name": "s4hana-defect-resolver",
+  "version": "6.0.0",
+  "private": true,
+  "type": "module",
+  "description": "SAP S/4HANA Public Cloud defect resolution agent - an MCP server (stdio and Streamable HTTP) with a shared knowledge base",
+  "engines": {
+    "node": ">=20"
+  }
+}

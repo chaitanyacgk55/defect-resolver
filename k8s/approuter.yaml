@@ -1,0 +1,67 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: defect-resolver-approuter
+  namespace: s4pc
+  labels: { app: defect-resolver-approuter }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: defect-resolver-approuter }
+  template:
+    metadata:
+      labels: { app: defect-resolver-approuter }
+    spec:
+      imagePullSecrets:
+        - name: dockerregistry-config
+      volumes:
+        - name: xsuaa-binding
+          secret:
+            secretName: defect-resolver-xsuaa-binding
+        - name: xsapp
+          configMap:
+            name: defect-resolver-xsapp
+      containers:
+        - name: approuter
+          image: localhost:32137/defect-resolver-approuter:v1
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 5000
+              name: http
+          env:
+            - { name: PORT, value: "5000" }
+            - { name: VCAP_APPLICATION, value: "{}" }
+            - { name: SERVICE_BINDING_ROOT, value: "/bindings" }
+            # Forward to the app shim ingress, carrying the JWT; long timeout for analysis.
+            - name: destinations
+              value: '[{"name":"backend","url":"http://defect-resolver:8080","forwardAuthToken":true,"strictSSL":false,"timeout":900000}]'
+          volumeMounts:
+            - { name: xsuaa-binding, mountPath: /bindings/defect-resolver-xsuaa, readOnly: true }
+            - { name: xsapp, mountPath: /app/xs-app.json, subPath: xs-app.json, readOnly: true }
+          resources:
+            requests: { cpu: "50m", memory: "128Mi" }
+            limits:   { cpu: "500m", memory: "512Mi" }
+          # TCP probes: every approuter path needs auth, so httpGet gets 401/302.
+          readinessProbe:
+            tcpSocket: { port: 5000 }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket: { port: 5000 }
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: defect-resolver-approuter
+  namespace: s4pc
+  labels: { app: defect-resolver-approuter }
+spec:
+  selector: { app: defect-resolver-approuter }
+  ports:
+    - port: 5000
+      targetPort: 5000
+      name: http

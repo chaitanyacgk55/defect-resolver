@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: defect-resolver
+  namespace: s4pc
+  labels: { app: defect-resolver }
+spec:
+  type: ClusterIP
+  selector:
+    app: defect-resolver
+  ports:
+    # Targets the shim's ingress listener (which injects the RESOLVER_TOKEN and
+    # forwards to the server on loopback). Also the in-cluster MCP endpoint:
+    # http://defect-resolver.s4pc.svc.cluster.local:8080/mcp (Bearer RESOLVER_TOKEN).
+    - name: http
+      port: 8080
+      targetPort: 8080
+      protocol: TCP

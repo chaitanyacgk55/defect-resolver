@@ -1,0 +1,22 @@
+apiVersion: gateway.kyma-project.io/v2
+kind: APIRule
+metadata:
+  name: defect-resolver
+  namespace: s4pc
+spec:
+  hosts:
+    - defect-resolver.a0967b4.kyma.ondemand.com
+  # Traffic enters the SAP Approuter (interactive XSUAA login + Resolver scope),
+  # then the app. The gateway itself is noAuth so it never blocks the login
+  # redirect/callback.
+  service:
+    name: defect-resolver-approuter
+    port: 5000
+  gateway: kyma-system/kyma-gateway
+  rules:
+    - path: /*
+      methods: [GET, POST, PUT, DELETE, PATCH, OPTIONS, HEAD]
+      noAuth: true
+      # Defect analysis calls AI Core and can run for a while; raise the gateway
+      # timeout well above Istio's ~15s default.
+      timeout: 900

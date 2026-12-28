@@ -1,0 +1,20 @@
+# Secrets / creds — never commit
+.env
+.env.*
+certs/
+*.key
+*.crt
+*.pem
+/build/
+
+# Desktop-install cruft from the upload (not used by the Kyma deployment)
+package/
+Start-Defect-Resolver.bat
+
+# Local runtime state
+node_modules/
+.smoke-data/
+*.log
+Thumbs.db
+.DS_Store
+.vscode/
