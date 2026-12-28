@@ -1,0 +1,10 @@
+{
+  "name": "defect-resolver-shim",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Sidecar: XSUAA-transparent ingress + api.anthropic.com -> SAP AI Core egress, with brain grounding and HDI audit logging",
+  "dependencies": {
+    "hdb": "^0.19.9"
+  }
+}

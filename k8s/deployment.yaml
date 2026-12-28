@@ -91,6 +91,13 @@ spec:
             - name: BRAIN_API_KEY
               valueFrom:
                 secretKeyRef: { name: brain-access, key: BRAIN_API_KEY, optional: true }
+            # Shared HDI container (growActive-tools-hdi) — audit each AI Core call
+            # into the existing LLM_GATEWAY_CALLS table. The binding Secret lives in
+            # s4pc (same namespace), so it is mounted directly. Optional: absent ->
+            # audit logging is skipped and analysis proceeds.
+            - name: HANA_CREDENTIALS
+              valueFrom:
+                secretKeyRef: { name: growactive-tools-hdi-binding, key: credentials, optional: true }
           # AICORE_* + RESOLVER_TOKEN come from the generated secret.
           envFrom:
             - secretRef: { name: defect-resolver-secrets }

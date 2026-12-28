@@ -23,6 +23,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { readFileSync } from 'node:fs';
 import { runDefectBrainPrepass, isBrainEnabled } from './brain.mjs';
+import { logLlmCall } from './hana.mjs';
 
 const INGRESS_PORT = Number(process.env.INGRESS_PORT || 8080);
 const EGRESS_PORT  = Number(process.env.EGRESS_PORT || 443);
@@ -109,25 +110,44 @@ async function callAiCore(body) {
   // and `/invoke` is non-streaming; we re-stream the result as SSE below.
 
   const url = `${AICORE_BASE_URL}/v2/inference/deployments/${AICORE_DEPLOYMENT_ID}/invoke`;
-  const r = await fetch(url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'AI-Resource-Group': AICORE_RESOURCE_GROUP,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(payload),
-  });
-  const txt = await r.text();
-  if (!r.ok) {
-    const err = new Error(`AI Core inference failed: HTTP ${r.status} — ${txt.slice(0, 500)}`);
-    err.status = r.status;
-    throw err;
+  // Timing + outcome captured for the HDI audit row (LLM_GATEWAY_CALLS).
+  const started = Date.now();
+  let status = 0, usage = null, model = 'claude-opus-4-8', errorType = null;
+  try {
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'AI-Resource-Group': AICORE_RESOURCE_GROUP,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+    status = r.status;
+    const txt = await r.text();
+    if (!r.ok) {
+      try { errorType = JSON.parse(txt)?.error?.type || null; } catch { /* ignore */ }
+      errorType = errorType || `http_${r.status}`;
+      const err = new Error(`AI Core inference failed: HTTP ${r.status} — ${txt.slice(0, 500)}`);
+      err.status = r.status;
+      throw err;
+    }
+    let data;
+    try { data = JSON.parse(txt); } catch { errorType = 'non_json_response'; throw new Error('AI Core returned non-JSON: ' + txt.slice(0, 300)); }
+    usage = data.usage || null;
+    model = data.model || model;
+    const text = (data.content || []).filter((b) => b && b.type === 'text').map((b) => b.text).join('');
+    return { text, model, stopReason: data.stop_reason || 'end_turn', usage, brainUsed };
+  } catch (e) {
+    if (!errorType) errorType = e.name || 'network_error';
+    if (!status) status = e.status || 0;
+    throw e;
+  } finally {
+    // Best-effort audit row; fire-and-forget so it never delays or breaks the call.
+    logLlmCall({ calledAt: started, status, errorType, model, usage, durationMs: Date.now() - started })
+      .then((r) => { if (r && r.ok) log('[audit] LLM_GATEWAY_CALLS +1'); else if (r && r.error) log(`[audit] skipped — ${r.error}`); })
+      .catch(() => {});
   }
-  let data;
-  try { data = JSON.parse(txt); } catch { throw new Error('AI Core returned non-JSON: ' + txt.slice(0, 300)); }
-  const text = (data.content || []).filter((b) => b && b.type === 'text').map((b) => b.text).join('');
-  return { text, model: data.model || 'claude-opus-4-8', stopReason: data.stop_reason || 'end_turn', usage: data.usage || null, brainUsed };
 }
 
 // --------------------------------------------------- SSE the bundle can parse
