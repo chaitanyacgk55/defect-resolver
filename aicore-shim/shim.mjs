@@ -22,6 +22,7 @@
 import http from 'node:http';
 import https from 'node:https';
 import { readFileSync } from 'node:fs';
+import { runDefectBrainPrepass, isBrainEnabled } from './brain.mjs';
 
 const INGRESS_PORT = Number(process.env.INGRESS_PORT || 8080);
 const EGRESS_PORT  = Number(process.env.EGRESS_PORT || 443);
@@ -40,6 +41,9 @@ const AICORE_DEPLOYMENT_ID  = process.env.AICORE_DEPLOYMENT_ID;
 const AICORE_RESOURCE_GROUP = process.env.AICORE_RESOURCE_GROUP || 'default';
 const ANTHROPIC_VERSION     = process.env.AICORE_ANTHROPIC_VERSION || 'bedrock-2023-05-31';
 const MAX_TOKENS_CAP        = Number(process.env.AICORE_MAX_TOKENS || 32000);
+// Governance-brain grounding of each analysis (best-effort). On by default when
+// BRAIN_MCP_URL + BRAIN_API_KEY are set (from the brain-access secret).
+const BRAIN_GROUNDING = !/^(off|false|0|no)$/i.test(String(process.env.BRAIN_GROUNDING || '').trim());
 
 const log = (...a) => console.log('[shim]', ...a);
 
@@ -81,12 +85,25 @@ async function callAiCore(body) {
     role: m.role === 'assistant' ? 'assistant' : 'user',
     content: normaliseContent(m.content),
   }));
+  // Best-effort governance-brain grounding: append verified facts to the system
+  // prompt before the AI Core call. Any failure/timeout -> analysis proceeds as-is.
+  let system = typeof body.system === 'string' ? body.system : '';
+  let brainUsed = false;
+  if (BRAIN_GROUNDING && isBrainEnabled()) {
+    try {
+      const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+      const { block, stats, skipped } = await runDefectBrainPrepass(system, lastUser ? lastUser.content : '');
+      if (block) { system += block; brainUsed = true; log(`[brain] facts injected — ${stats}`); }
+      else log(`[brain] skipped — ${skipped || 'none'}`);
+    } catch (e) { log(`[brain] skipped — ${e.message}`); }
+  }
+
   const payload = {
     anthropic_version: ANTHROPIC_VERSION,
     max_tokens: Math.min(Number(body.max_tokens) || 8192, MAX_TOKENS_CAP),
     messages,
   };
-  if (typeof body.system === 'string' && body.system.length) payload.system = body.system;
+  if (system) payload.system = system;
   // NOTE: model / stream / thinking / output_config are intentionally dropped —
   // the AI Core deployment pins the model (claude-opus-4-8 via deccb24b09f3721c)
   // and `/invoke` is non-streaming; we re-stream the result as SSE below.
@@ -110,7 +127,7 @@ async function callAiCore(body) {
   let data;
   try { data = JSON.parse(txt); } catch { throw new Error('AI Core returned non-JSON: ' + txt.slice(0, 300)); }
   const text = (data.content || []).filter((b) => b && b.type === 'text').map((b) => b.text).join('');
-  return { text, model: data.model || 'claude-opus-4-8', stopReason: data.stop_reason || 'end_turn', usage: data.usage || null };
+  return { text, model: data.model || 'claude-opus-4-8', stopReason: data.stop_reason || 'end_turn', usage: data.usage || null, brainUsed };
 }
 
 // --------------------------------------------------- SSE the bundle can parse
